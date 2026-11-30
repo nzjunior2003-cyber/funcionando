@@ -47,7 +47,8 @@ export const executar = async (req: Req, res: Res, acao: (q: Consulta) => Promis
             res.status(e.status).json({ erro: e.message });
         } else {
             console.error('Erro no catálogo de peças:', e);
-            res.status(500).json({ erro: 'Erro interno ao acessar o catálogo.' });
+            // O detalhe só chega a quem informou o código de acesso e ajuda a achar a causa.
+            res.status(500).json({ erro: 'Erro interno ao acessar o catálogo.', detalhe: String(e?.message || e).slice(0, 200) });
         }
     }
 };

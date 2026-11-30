@@ -52,20 +52,29 @@ export class ErroApi extends Error {
 }
 
 const CHAVE_CODIGO = 'codigoSecaoCatalogo';
+let codigoEmMemoria = ''; // vale mesmo se o navegador bloquear o armazenamento local
 
+// O código só fica guardado depois que o servidor o aceita (ver `chamar`): um código errado nunca é lembrado.
 export const lerCodigoSalvo = (): string => {
-    try { return localStorage.getItem(CHAVE_CODIGO) || ''; } catch { return ''; }
+    try { const v = localStorage.getItem(CHAVE_CODIGO); if (v) return v; } catch { /* armazenamento indisponível */ }
+    return codigoEmMemoria;
 };
 export const salvarCodigo = (codigo: string) => {
+    codigoEmMemoria = codigo;
     try { localStorage.setItem(CHAVE_CODIGO, codigo); } catch { /* armazenamento indisponível */ }
+};
+export const esquecerCodigo = () => {
+    codigoEmMemoria = '';
+    try { localStorage.removeItem(CHAVE_CODIGO); } catch { /* armazenamento indisponível */ }
 };
 
 const chamar = async (metodo: string, url: string, corpo?: unknown, codigo?: string): Promise<any> => {
+    const usado = (codigo ?? lerCodigoSalvo()).trim();
     let resposta: Response;
     try {
         resposta = await fetch(url, {
             method: metodo,
-            headers: { 'Content-Type': 'application/json', 'x-codigo-secao': codigo ?? lerCodigoSalvo() },
+            headers: { 'Content-Type': 'application/json', 'x-codigo-secao': usado },
             body: corpo === undefined ? undefined : JSON.stringify(corpo)
         });
     } catch {
@@ -73,9 +82,15 @@ const chamar = async (metodo: string, url: string, corpo?: unknown, codigo?: str
     }
     let json: any = null;
     try { json = await resposta.json(); } catch { /* resposta sem JSON */ }
-    if (!resposta.ok) {
-        throw new ErroApi(resposta.status, json?.erro || `Erro ${resposta.status} ao acessar o catálogo.`);
+    if (resposta.status === 401) {
+        esquecerCodigo(); // código recusado: não fica guardado
+        throw new ErroApi(401, 'Código de acesso incorreto. Digite novamente.');
     }
+    if (!resposta.ok) {
+        const detalhe = json?.detalhe ? ` (${json.detalhe})` : '';
+        throw new ErroApi(resposta.status, (json?.erro || `Erro ${resposta.status} ao acessar o catálogo.`) + detalhe);
+    }
+    if (usado) salvarCodigo(usado); // aceito pelo servidor: lembra neste navegador, sem pedir de novo
     return json;
 };
 

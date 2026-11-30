@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { equipeSecao } from '../services/equipe';
 import { aplicarControleAosDados, montarPacote } from '../services/controlePeca';
 import {
-    baixarCsv, baixarJson, obterPeca, consultarPecas, ErroApi, formatarDataHora, lerCodigoSalvo, PecaCatalogo,
-    relatorioPecas, RelatorioPecas, rotuloTipo, salvarCodigo, TIPOS_PECA
+    baixarCsv, baixarJson, obterPeca, consultarPecas, ErroApi, esquecerCodigo, formatarDataHora, lerCodigoSalvo, PecaCatalogo,
+    relatorioPecas, RelatorioPecas, rotuloTipo, TIPOS_PECA
 } from '../services/catalogo';
 import { inputClasses } from './formCommon';
+import { CampoCodigo } from './CampoCodigo';
 
 const POR_PAGINA = 50;
 
@@ -43,7 +44,7 @@ export const CatalogoPecas: React.FC<{ onClose: () => void; onAbrir: (pacote: an
     }, [onClose]);
 
     const tratarErro = (e: unknown) => {
-        if (e instanceof ErroApi && e.status === 401) setPrecisaCodigo(true);
+        if (e instanceof ErroApi && e.status === 401) { setCodigo(''); setCodigoDigitado(''); setPrecisaCodigo(true); }
         setErro((e as Error).message);
     };
 
@@ -69,12 +70,21 @@ export const CatalogoPecas: React.FC<{ onClose: () => void; onAbrir: (pacote: an
     useEffect(() => { if (codigo && aba === 'consulta') buscar(0); }, [codigo, aba]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { if (codigo && aba === 'relatorio') gerarRelatorio(); }, [codigo, aba]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // O código só é guardado depois que o servidor o aceita (feito em services/catalogo.ts).
     const confirmarCodigo = () => {
         if (!codigoDigitado.trim()) return;
-        salvarCodigo(codigoDigitado.trim());
         setCodigo(codigoDigitado.trim());
         setPrecisaCodigo(false);
         setErro('');
+    };
+
+    const trocarCodigo = () => {
+        esquecerCodigo();
+        setCodigo('');
+        setCodigoDigitado('');
+        setPecas([]);
+        setRelatorio(null);
+        setPrecisaCodigo(true);
     };
 
     // Busca a cópia do documento no banco e monta o pacote (com o número de controle aplicado).
@@ -124,13 +134,16 @@ export const CatalogoPecas: React.FC<{ onClose: () => void; onAbrir: (pacote: an
             <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl w-full max-w-5xl max-h-[95vh] overflow-y-auto p-4 sm:p-6" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between mb-4">
                     <h2 className="text-xl sm:text-2xl font-bold text-gray-800 dark:text-gray-100">Catálogo de peças da Seção</h2>
-                    <button onClick={onClose} className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold dark:bg-slate-800 dark:text-gray-200">Fechar</button>
+                    <div className="flex items-center gap-2">
+                        {!precisaCodigo && <button onClick={trocarCodigo} className="px-3 py-1.5 rounded-lg text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-slate-800" title="Esquecer o código guardado neste navegador">Trocar código</button>}
+                        <button onClick={onClose} className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold dark:bg-slate-800 dark:text-gray-200">Fechar</button>
+                    </div>
                 </div>
 
                 {precisaCodigo ? (
                     <div className="max-w-sm">
                         <label className="block text-sm font-semibold mb-1 dark:text-gray-300">Código de acesso da Seção</label>
-                        <input type="password" value={codigoDigitado} onChange={(e) => setCodigoDigitado(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && confirmarCodigo()} className={inputClasses} autoComplete="off" autoFocus />
+                        <CampoCodigo valor={codigoDigitado} onChange={setCodigoDigitado} onEnter={confirmarCodigo} autoFocus />
                         {erro && <p className="text-sm font-semibold text-red-600 dark:text-red-400 mt-2">{erro}</p>}
                         <button onClick={confirmarCodigo} className="mt-3 px-4 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold">Entrar</button>
                     </div>

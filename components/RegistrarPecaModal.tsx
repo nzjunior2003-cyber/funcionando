@@ -3,7 +3,8 @@ import { ControlePeca, DocumentType } from '../types';
 import { equipeSecao } from '../services/equipe';
 import { infoDaPeca } from '../services/pecaInfo';
 import { montarPacote } from '../services/controlePeca';
-import { atualizarPeca, ErroApi, lerCodigoSalvo, registrarPeca, rotuloTipo, salvarCodigo } from '../services/catalogo';
+import { atualizarPeca, ErroApi, lerCodigoSalvo, registrarPeca, rotuloTipo } from '../services/catalogo';
+import { CampoCodigo } from './CampoCodigo';
 import { inputClasses } from './formCommon';
 
 interface Props {
@@ -59,10 +60,9 @@ export const RegistrarPecaModal: React.FC<Props> = ({ docType, data, controle, o
         setEnviando(true);
         try {
             const peca = atualizando ? await atualizarPeca(controle!.id, dados, codigo.trim()) : await registrarPeca(dados, codigo.trim());
-            salvarCodigo(codigo.trim());
             onRegistrada({ id: peca.id, codigo: peca.codigo, numero: peca.numero, ano: peca.ano, autorNome: peca.autor_nome, autorGuerra: peca.autor_guerra || '' });
         } catch (e) {
-            if (e instanceof ErroApi && e.status === 401) setPedirCodigo(true);
+            if (e instanceof ErroApi && e.status === 401) { setCodigo(''); setPedirCodigo(true); }
             setErro((e as Error).message);
         } finally {
             setEnviando(false);
@@ -101,7 +101,7 @@ export const RegistrarPecaModal: React.FC<Props> = ({ docType, data, controle, o
                 {pedirCodigo && (
                     <div className="mb-3">
                         <label className="block text-sm font-semibold mb-1 dark:text-gray-300">Código de acesso da Seção</label>
-                        <input type="password" value={codigo} onChange={(e) => setCodigo(e.target.value)} className={inputClasses} autoComplete="off" />
+                        <CampoCodigo valor={codigo} onChange={setCodigo} onEnter={confirmar} autoFocus />
                     </div>
                 )}
 
