@@ -74,7 +74,7 @@ const chamar = async (metodo: string, url: string, corpo?: unknown, codigo?: str
     try {
         resposta = await fetch(url, {
             method: metodo,
-            headers: { 'Content-Type': 'application/json', 'x-codigo-secao': usado },
+            headers: { 'Content-Type': 'application/json', 'x-codigo-secao': encodeURIComponent(usado) },
             body: corpo === undefined ? undefined : JSON.stringify(corpo)
         });
     } catch {
@@ -84,7 +84,7 @@ const chamar = async (metodo: string, url: string, corpo?: unknown, codigo?: str
     try { json = await resposta.json(); } catch { /* resposta sem JSON */ }
     if (resposta.status === 401) {
         esquecerCodigo(); // código recusado: não fica guardado
-        throw new ErroApi(401, 'Código de acesso incorreto. Digite novamente.');
+        throw new ErroApi(401, `${json?.erro || 'Código de acesso incorreto.'} Digite novamente.`);
     }
     if (!resposta.ok) {
         const detalhe = json?.detalhe ? ` (${json.detalhe})` : '';

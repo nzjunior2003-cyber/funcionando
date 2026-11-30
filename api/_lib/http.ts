@@ -24,10 +24,19 @@ const conferirCodigo = (req: Req) => {
     // Espaços ou quebra de linha nas pontas (comuns ao colar a senha no painel) não contam.
     const esperado = (process.env.CODIGO_SECAO || '').trim();
     if (!esperado) throw new ErroPeca(503, 'O código de acesso da Seção ainda não foi configurado no servidor (variável CODIGO_SECAO).');
-    const recebido = primeiro(req.headers['x-codigo-secao']).trim();
-    const a = Buffer.from(recebido);
-    const b = Buffer.from(esperado);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new ErroPeca(401, 'Código de acesso incorreto.');
+    const bruto = primeiro(req.headers['x-codigo-secao']).trim();
+    // O navegador envia o código codificado (aceita acentos e símbolos); aceita também o texto puro.
+    let decodificado = bruto;
+    try { decodificado = decodeURIComponent(bruto).trim(); } catch { /* texto puro com % */ }
+    const igual = (x: string) => {
+        const a = Buffer.from(x.normalize('NFC'));
+        const b = Buffer.from(esperado.normalize('NFC'));
+        return a.length === b.length && timingSafeEqual(a, b);
+    };
+    if (!igual(decodificado) && !igual(bruto)) {
+        // Informa só quantos caracteres chegaram (nunca o valor esperado), para achar digitação errada.
+        throw new ErroPeca(401, `Código de acesso incorreto. (o servidor recebeu ${[...decodificado].length} caracteres)`);
+    }
 };
 
 export const abrirConsulta = (): Consulta => {
