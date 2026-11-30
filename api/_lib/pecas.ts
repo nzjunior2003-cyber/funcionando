@@ -38,6 +38,7 @@ const DDL = [
         atualizado_em timestamptz NOT NULL DEFAULT now(),
         UNIQUE (tipo, ano, numero)
     )`,
+    `ALTER TABLE pecas ADD COLUMN IF NOT EXISTS dados jsonb`,
     `CREATE INDEX IF NOT EXISTS pecas_criado_em_idx ON pecas (criado_em)`
 ];
 
@@ -54,6 +55,10 @@ export const anoAtualBelem = (agora: number = Date.now()) => new Date(agora - 3 
 
 const texto = (v: any, max: number): string => String(v ?? '').trim().slice(0, max);
 
+// Colunas devolvidas ao cliente: a cópia do documento (`dados`) só vai quando pedida (obter).
+const COLUNAS = `id, tipo, subtipo, numero, ano, codigo, pae, objeto, autor_nome, autor_guerra, setor, criado_em, atualizado_em, (dados IS NOT NULL) AS tem_dados`;
+const LIMITE_DADOS = 3_000_000; // caracteres; o limite do corpo de uma função do Vercel é 4,5 MB
+
 export interface DadosPeca {
     tipo: string;
     subtipo?: string;
@@ -62,12 +67,22 @@ export interface DadosPeca {
     autorNome: string;
     autorGuerra?: string;
     setor?: string;
+    dados?: any; // cópia do documento (mesmo conteúdo do arquivo .json exportado)
 }
 
 const validar = (d: DadosPeca) => {
     if (!d || !TIPOS.includes(d.tipo as TipoPeca)) throw new ErroPeca(400, 'Tipo de peça inválido.');
     if (!texto(d.autorNome, 200)) throw new ErroPeca(400, 'Informe quem confeccionou a peça.');
+    let dados: string | null = null;
+    if (d.dados !== undefined && d.dados !== null) {
+        if (typeof d.dados !== 'object' || Array.isArray(d.dados) || d.dados.type !== d.tipo || typeof d.dados.data !== 'object') {
+            throw new ErroPeca(400, 'A cópia do documento está inválida.');
+        }
+        dados = JSON.stringify(d.dados);
+        if (dados.length > LIMITE_DADOS) throw new ErroPeca(413, 'O documento é grande demais para ser guardado no catálogo.');
+    }
     return {
+        dados,
         tipo: d.tipo,
         subtipo: texto(d.subtipo, 60) || null,
         pae: texto(d.pae, 60) || null,
@@ -89,10 +104,10 @@ export const registrar = async (q: Consulta, dados: DadosPeca, agora: number = D
             ON CONFLICT (tipo, ano) DO UPDATE SET ultimo = pecas_contador.ultimo + 1
             RETURNING ultimo
         )
-        INSERT INTO pecas (tipo, subtipo, numero, ano, codigo, pae, objeto, autor_nome, autor_guerra, setor)
-        SELECT $1, $3, n.ultimo, $2, lpad(n.ultimo::text, 4, '0') || '/' || $2::text, $4, $5, $6, $7, $8 FROM n
-        RETURNING *`,
-        [d.tipo, ano, d.subtipo, d.pae, d.objeto, d.autorNome, d.autorGuerra, d.setor]
+        INSERT INTO pecas (tipo, subtipo, numero, ano, codigo, pae, objeto, autor_nome, autor_guerra, setor, dados)
+        SELECT $1, $3, n.ultimo, $2, lpad(n.ultimo::text, 4, '0') || '/' || $2::text, $4, $5, $6, $7, $8, $9::jsonb FROM n
+        RETURNING ${COLUNAS}`,
+        [d.tipo, ano, d.subtipo, d.pae, d.objeto, d.autorNome, d.autorGuerra, d.setor, d.dados]
     );
     return linhas[0];
 };
@@ -102,9 +117,10 @@ export const atualizar = async (q: Consulta, id: number, dados: DadosPeca) => {
     if (!Number.isInteger(id) || id <= 0) throw new ErroPeca(400, 'Peça inválida.');
     const d = validar(dados);
     const linhas = await q(
-        `UPDATE pecas SET subtipo = $2, pae = $3, objeto = $4, autor_nome = $5, autor_guerra = $6, setor = $7, atualizado_em = now()
-         WHERE id = $1 AND tipo = $8 RETURNING *`,
-        [id, d.subtipo, d.pae, d.objeto, d.autorNome, d.autorGuerra, d.setor, d.tipo]
+        `UPDATE pecas SET subtipo = $2, pae = $3, objeto = $4, autor_nome = $5, autor_guerra = $6, setor = $7,
+             dados = COALESCE($9::jsonb, dados), atualizado_em = now()
+         WHERE id = $1 AND tipo = $8 RETURNING ${COLUNAS}`,
+        [id, d.subtipo, d.pae, d.objeto, d.autorNome, d.autorGuerra, d.setor, d.tipo, d.dados]
     );
     if (!linhas.length) throw new ErroPeca(404, 'Peça não encontrada no catálogo.');
     return linhas[0];
@@ -160,7 +176,7 @@ export const consultar = async (q: Consulta, filtros: FiltrosConsulta) => {
     const deslocamento = Math.max(Number(filtros.deslocamento) || 0, 0);
     const [{ total }] = await q(`SELECT count(*)::int AS total FROM pecas ${where}`, params);
     const pecas = await q(
-        `SELECT * FROM pecas ${where} ORDER BY criado_em DESC, id DESC LIMIT ${limite} OFFSET ${deslocamento}`,
+        `SELECT ${COLUNAS} FROM pecas ${where} ORDER BY criado_em DESC, id DESC LIMIT ${limite} OFFSET ${deslocamento}`,
         params
     );
     return { total, pecas };
@@ -183,4 +199,13 @@ export const relatorio = async (q: Consulta, de?: string, ate?: string) => {
         total += l.total;
     }
     return { total, porTipo, porPessoa };
+};
+
+// Uma peça com a cópia completa do documento (para baixar o .json ou reabrir no sistema).
+export const obter = async (q: Consulta, id: number) => {
+    await garantirTabelas(q);
+    if (!Number.isInteger(id) || id <= 0) throw new ErroPeca(400, 'Peça inválida.');
+    const linhas = await q(`SELECT ${COLUNAS}, dados FROM pecas WHERE id = $1`, [id]);
+    if (!linhas.length) throw new ErroPeca(404, 'Peça não encontrada no catálogo.');
+    return linhas[0];
 };

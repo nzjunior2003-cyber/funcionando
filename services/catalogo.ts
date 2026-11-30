@@ -25,6 +25,11 @@ export interface PecaCatalogo {
     setor: string | null;
     criado_em: string;
     atualizado_em: string;
+    tem_dados?: boolean;
+}
+
+export interface PecaComDados extends PecaCatalogo {
+    dados: any;
 }
 
 export interface DadosRegistro {
@@ -35,6 +40,7 @@ export interface DadosRegistro {
     autorNome: string;
     autorGuerra?: string;
     setor?: string;
+    dados?: unknown; // cópia do documento (mesmo conteúdo do .json exportado)
 }
 
 export class ErroApi extends Error {
@@ -86,6 +92,9 @@ export const registrarPeca = (dados: DadosRegistro, codigo?: string): Promise<Pe
 export const atualizarPeca = (id: number, dados: DadosRegistro, codigo?: string): Promise<PecaCatalogo> =>
     chamar('PUT', `/api/pecas${consultaTexto({ id })}`, dados, codigo);
 
+export const obterPeca = (id: number, codigo?: string): Promise<PecaComDados> =>
+    chamar('GET', `/api/pecas${consultaTexto({ id })}`, undefined, codigo);
+
 export interface FiltrosCatalogo {
     busca?: string;
     tipo?: string;
@@ -114,6 +123,16 @@ const celulaCsv = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 export const baixarCsv = (nomeArquivo: string, cabecalho: string[], linhas: (string | number | null | undefined)[][]) => {
     const conteudo = [cabecalho, ...linhas].map(l => l.map(celulaCsv).join(';')).join('\r\n');
     const blob = new Blob(['﻿' + conteudo], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nomeArquivo;
+    a.click();
+    URL.revokeObjectURL(url);
+};
+
+export const baixarJson = (nomeArquivo: string, conteudo: unknown) => {
+    const blob = new Blob([JSON.stringify(conteudo, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

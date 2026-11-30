@@ -9,6 +9,7 @@ import { TrBensForm } from './components/TrBensForm';
 import { TrServicosForm } from './components/TrServicosForm';
 import { RegistrarPecaModal } from './components/RegistrarPecaModal';
 import { CatalogoPecas } from './components/CatalogoPecas';
+import { aplicarControleAosDados } from './services/controlePeca';
 import { useFormWithHistory } from './hooks/useFormWithHistory';
 import { logoCBMPABase64 } from './assets/logoBase64';
 
@@ -552,6 +553,68 @@ function App() {
       }
   };
 
+  // Carrega no sistema um pacote no formato do arquivo .json exportado (usado ao importar arquivo e ao abrir do catálogo).
+  const carregarPacote = (parsed: any) => {
+    if (!parsed || !parsed.type || !parsed.data) {
+      throw new Error('Formato de arquivo inválido. O arquivo deve ser um JSON gerado por este sistema.');
+    }
+    // Aceita variações de escrita do tipo (maiúsculas, hífen em vez de sublinhado).
+    const tipoNormalizado = String(parsed.type).trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const tiposValidos = Object.values(DocumentType).filter(t => t !== DocumentType.NONE) as string[];
+    if (!tiposValidos.includes(tipoNormalizado)) {
+         throw new Error(`Tipo de documento desconhecido: ${parsed.type}. Tipos aceitos: ${tiposValidos.join(', ')}.`);
+    }
+    parsed.type = tipoNormalizado;
+    if (typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+         throw new Error('O campo "data" do arquivo está inválido.');
+    }
+
+    // Cada documento é completado com os valores padrão: campos que faltam no arquivo
+    // (arquivo de versão antiga ou gerado por outra ferramenta) não derrubam mais a tela.
+    const doArquivo = parsed.data;
+    const listaOuPadrao = (lista: any, padrao: any[]) => Array.isArray(lista) ? lista : padrao;
+
+    setDocType(parsed.type);
+
+    switch(parsed.type) {
+        case DocumentType.DFD: resetDfdData({ ...initialDfdState, ...doArquivo }); break;
+        case DocumentType.ETP:
+            resetEtpData({
+                ...initialEtpState,
+                ...doArquivo,
+                itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialEtpState.itens)) as any,
+                padraoQualidade: regenerateIds(listaOuPadrao(doArquivo.padraoQualidade, initialEtpState.padraoQualidade)) as any,
+            });
+            break;
+        case DocumentType.RISCO: resetRiscoData({ ...initialRiscoState, ...doArquivo }); break;
+        case DocumentType.ORCAMENTO:
+            resetOrcamentoData({
+                ...initialOrcamentoState,
+                ...doArquivo,
+                itemGroups: listaOuPadrao(doArquivo.itemGroups, initialOrcamentoState.itemGroups).map((g: any) => ({ ...g, cotas: Array.isArray(g?.cotas) ? g.cotas : [] })),
+                fontesPesquisa: listaOuPadrao(doArquivo.fontesPesquisa, initialOrcamentoState.fontesPesquisa),
+                fornecedoresDiretos: listaOuPadrao(doArquivo.fornecedoresDiretos, initialOrcamentoState.fornecedoresDiretos),
+                precosEncontrados: doArquivo.precosEncontrados && typeof doArquivo.precosEncontrados === 'object' ? doArquivo.precosEncontrados : initialOrcamentoState.precosEncontrados,
+                precosIncluidos: doArquivo.precosIncluidos && typeof doArquivo.precosIncluidos === 'object' ? doArquivo.precosIncluidos : initialOrcamentoState.precosIncluidos,
+            });
+            break;
+        case DocumentType.TR_BENS:
+            resetTrBensData({
+                ...initialTrBensState,
+                ...doArquivo,
+                itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialTrBensState.itens)) as any,
+            });
+            break;
+        case DocumentType.TR_SERVICOS:
+            resetTrServicosData({
+                ...initialTrServicosState,
+                ...doArquivo,
+                itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialTrServicosState.itens)) as any,
+            });
+            break;
+    }
+  };
+
   const handleFileImport = (event: React.ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       if (!file) return;
@@ -567,65 +630,7 @@ function App() {
                   throw new Error(`O arquivo não é um JSON válido — parece incompleto ou cortado no final (comum quando uma IA interrompe a resposta). Gere o arquivo novamente. Detalhe: ${(jsonError as Error).message}`);
               }
 
-              if (!parsed.type || !parsed.data) {
-                   throw new Error('Formato de arquivo inválido. O arquivo deve ser um JSON gerado por este sistema.');
-              }
-
-              // Aceita variações de escrita do tipo (maiúsculas, hífen em vez de sublinhado).
-              const tipoNormalizado = String(parsed.type).trim().toLowerCase().replace(/[\s-]+/g, '_');
-              const tiposValidos = Object.values(DocumentType).filter(t => t !== DocumentType.NONE) as string[];
-              if (!tiposValidos.includes(tipoNormalizado)) {
-                   throw new Error(`Tipo de documento desconhecido: ${parsed.type}. Tipos aceitos: ${tiposValidos.join(', ')}.`);
-              }
-              parsed.type = tipoNormalizado;
-              if (typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
-                   throw new Error('O campo "data" do arquivo está inválido.');
-              }
-
-              // Cada documento é completado com os valores padrão: campos que faltam no arquivo
-              // (arquivo de versão antiga ou gerado por outra ferramenta) não derrubam mais a tela.
-              const doArquivo = parsed.data;
-              const listaOuPadrao = (lista: any, padrao: any[]) => Array.isArray(lista) ? lista : padrao;
-
-              setDocType(parsed.type);
-
-              switch(parsed.type) {
-                  case DocumentType.DFD: resetDfdData({ ...initialDfdState, ...doArquivo }); break;
-                  case DocumentType.ETP:
-                      resetEtpData({
-                          ...initialEtpState,
-                          ...doArquivo,
-                          itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialEtpState.itens)) as any,
-                          padraoQualidade: regenerateIds(listaOuPadrao(doArquivo.padraoQualidade, initialEtpState.padraoQualidade)) as any,
-                      });
-                      break;
-                  case DocumentType.RISCO: resetRiscoData({ ...initialRiscoState, ...doArquivo }); break;
-                  case DocumentType.ORCAMENTO:
-                      resetOrcamentoData({
-                          ...initialOrcamentoState,
-                          ...doArquivo,
-                          itemGroups: listaOuPadrao(doArquivo.itemGroups, initialOrcamentoState.itemGroups).map((g: any) => ({ ...g, cotas: Array.isArray(g?.cotas) ? g.cotas : [] })),
-                          fontesPesquisa: listaOuPadrao(doArquivo.fontesPesquisa, initialOrcamentoState.fontesPesquisa),
-                          fornecedoresDiretos: listaOuPadrao(doArquivo.fornecedoresDiretos, initialOrcamentoState.fornecedoresDiretos),
-                          precosEncontrados: doArquivo.precosEncontrados && typeof doArquivo.precosEncontrados === 'object' ? doArquivo.precosEncontrados : initialOrcamentoState.precosEncontrados,
-                          precosIncluidos: doArquivo.precosIncluidos && typeof doArquivo.precosIncluidos === 'object' ? doArquivo.precosIncluidos : initialOrcamentoState.precosIncluidos,
-                      });
-                      break;
-                  case DocumentType.TR_BENS:
-                      resetTrBensData({
-                          ...initialTrBensState,
-                          ...doArquivo,
-                          itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialTrBensState.itens)) as any,
-                      });
-                      break;
-                  case DocumentType.TR_SERVICOS:
-                      resetTrServicosData({
-                          ...initialTrServicosState,
-                          ...doArquivo,
-                          itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialTrServicosState.itens)) as any,
-                      });
-                      break;
-              }
+              carregarPacote(parsed);
 
               setToast({ message: `Dados de ${parsed.type.toUpperCase()} importados com sucesso!`, type: 'success' });
 
@@ -656,17 +661,27 @@ function App() {
 
   // Grava o número de controle na peça. No DFD e no ETP, que já têm o campo de número, ele é preenchido ali.
   const aplicarControle = (c: ControlePeca) => {
-    const numeroTexto = String(c.numero).padStart(4, '0');
     switch (docType) {
-      case DocumentType.DFD: setDfdData(prev => ({ ...prev, controle: c, numeroMemo: numeroTexto, ano: String(c.ano) })); break;
-      case DocumentType.ETP: setEtpData(prev => ({ ...prev, controle: c, numero: numeroTexto, ano: String(c.ano) })); break;
-      case DocumentType.RISCO: setRiscoData(prev => ({ ...prev, controle: c })); break;
-      case DocumentType.ORCAMENTO: setOrcamentoData(prev => ({ ...prev, controle: c })); break;
-      case DocumentType.TR_BENS: setTrBensData(prev => ({ ...prev, controle: c })); break;
-      case DocumentType.TR_SERVICOS: setTrServicosData(prev => ({ ...prev, controle: c })); break;
+      case DocumentType.DFD: setDfdData(prev => aplicarControleAosDados(docType, prev, c)); break;
+      case DocumentType.ETP: setEtpData(prev => aplicarControleAosDados(docType, prev, c)); break;
+      case DocumentType.RISCO: setRiscoData(prev => aplicarControleAosDados(docType, prev, c)); break;
+      case DocumentType.ORCAMENTO: setOrcamentoData(prev => aplicarControleAosDados(docType, prev, c)); break;
+      case DocumentType.TR_BENS: setTrBensData(prev => aplicarControleAosDados(docType, prev, c)); break;
+      case DocumentType.TR_SERVICOS: setTrServicosData(prev => aplicarControleAosDados(docType, prev, c)); break;
     }
     setRegistrarAberto(false);
     setToast({ message: `Peça registrada no catálogo: nº ${c.codigo}.`, type: 'success' });
+  };
+
+  // Reabre no sistema uma peça guardada no catálogo.
+  const abrirDoCatalogo = (pacote: any) => {
+    try {
+      carregarPacote(pacote);
+      setCatalogoAberto(false);
+      setToast({ message: 'Peça aberta a partir do catálogo.', type: 'success' });
+    } catch (error) {
+      setToast({ message: 'Erro ao abrir a peça: ' + (error as Error).message, type: 'error' });
+    }
   };
 
   const handleGeneratePdf = async () => {
@@ -763,7 +778,7 @@ function App() {
           onRegistrada={aplicarControle}
         />
       )}
-      {catalogoAberto && <CatalogoPecas onClose={() => setCatalogoAberto(false)} />}
+      {catalogoAberto && <CatalogoPecas onClose={() => setCatalogoAberto(false)} onAbrir={abrirDoCatalogo} />}
 
       <div className="w-full max-w-6xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl overflow-hidden border border-gray-200 dark:border-slate-700">
         <header className="bg-white text-red-700 p-3 sm:p-4 flex items-center justify-center gap-3 shadow-md border-b-4 border-red-700 relative">

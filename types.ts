@@ -16,6 +16,8 @@ export interface ControlePeca {
   codigo: string; // ex.: 0012/2026
   numero: number;
   ano: number;
+  autorNome?: string;   // quem confeccionou (escolhido ao registrar)
+  autorGuerra?: string;
 }
 
 export interface Signatory {

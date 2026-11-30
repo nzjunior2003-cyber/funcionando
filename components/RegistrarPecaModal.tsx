@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ControlePeca, DocumentType } from '../types';
 import { equipeSecao } from '../services/equipe';
 import { infoDaPeca } from '../services/pecaInfo';
+import { montarPacote } from '../services/controlePeca';
 import { atualizarPeca, ErroApi, lerCodigoSalvo, registrarPeca, rotuloTipo, salvarCodigo } from '../services/catalogo';
 import { inputClasses } from './formCommon';
 
@@ -19,12 +20,15 @@ const OUTRA = 'outra';
 // Peça já registrada: atualiza os dados e mantém o mesmo número.
 export const RegistrarPecaModal: React.FC<Props> = ({ docType, data, controle, onClose, onRegistrada }) => {
     const info = useMemo(() => infoDaPeca(docType, data), [docType, data]);
-    const indiceInicial = equipeSecao.findIndex(m => m.nome.toLowerCase() === info.autorNome.trim().toLowerCase());
+    // Peça já registrada: mantém quem foi escolhido no registro; senão, o assinante do documento.
+    const autorInicial = controle?.autorNome || info.autorNome;
+    const guerraInicial = controle?.autorNome ? (controle.autorGuerra || '') : info.autorGuerra;
+    const indiceInicial = equipeSecao.findIndex(m => m.nome.toLowerCase() === autorInicial.trim().toLowerCase());
 
     const [objeto, setObjeto] = useState(info.objeto);
     const [autor, setAutor] = useState<string>(indiceInicial >= 0 ? String(indiceInicial) : OUTRA);
-    const [outroNome, setOutroNome] = useState(indiceInicial >= 0 ? '' : info.autorNome);
-    const [outroGuerra, setOutroGuerra] = useState(indiceInicial >= 0 ? '' : info.autorGuerra);
+    const [outroNome, setOutroNome] = useState(indiceInicial >= 0 ? '' : autorInicial);
+    const [outroGuerra, setOutroGuerra] = useState(indiceInicial >= 0 ? '' : guerraInicial);
     const [codigo, setCodigo] = useState(lerCodigoSalvo());
     const [pedirCodigo, setPedirCodigo] = useState(!lerCodigoSalvo());
     const [erro, setErro] = useState('');
@@ -48,13 +52,15 @@ export const RegistrarPecaModal: React.FC<Props> = ({ docType, data, controle, o
 
         const dados = {
             tipo: docType, subtipo: info.subtipo, pae: info.pae, objeto: objeto.trim(),
-            autorNome, autorGuerra, setor: info.setor
+            autorNome, autorGuerra, setor: info.setor,
+            // Cópia do documento neste momento (permite baixar o .json ou reabrir a peça pelo catálogo).
+            dados: montarPacote(docType, data)
         };
         setEnviando(true);
         try {
             const peca = atualizando ? await atualizarPeca(controle!.id, dados, codigo.trim()) : await registrarPeca(dados, codigo.trim());
             salvarCodigo(codigo.trim());
-            onRegistrada({ id: peca.id, codigo: peca.codigo, numero: peca.numero, ano: peca.ano });
+            onRegistrada({ id: peca.id, codigo: peca.codigo, numero: peca.numero, ano: peca.ano, autorNome: peca.autor_nome, autorGuerra: peca.autor_guerra || '' });
         } catch (e) {
             if (e instanceof ErroApi && e.status === 401) setPedirCodigo(true);
             setErro((e as Error).message);
@@ -71,8 +77,8 @@ export const RegistrarPecaModal: React.FC<Props> = ({ docType, data, controle, o
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-gray-300 mt-1 mb-4">
                     {atualizando
-                        ? 'Os dados do catálogo serão atualizados. O número da peça não muda.'
-                        : 'A peça entra no catálogo da Seção e recebe o próximo número deste tipo (nnnn/aaaa).'}
+                        ? 'Os dados do catálogo e a cópia do documento serão atualizados com o que está na tela. O número da peça não muda.'
+                        : 'A peça entra no catálogo da Seção, com uma cópia do documento, e recebe o próximo número deste tipo (nnnn/aaaa).'}
                 </p>
 
                 {info.pae && <p className="text-sm mb-3 dark:text-gray-200"><b>PAE:</b> {info.pae}</p>}
