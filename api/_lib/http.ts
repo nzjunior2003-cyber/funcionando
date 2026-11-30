@@ -21,9 +21,10 @@ export const param = (req: Req, nome: string) => primeiro(req.query[nome]);
 
 // O catálogo guarda dados dos processos: só abre com o código de acesso da Seção.
 const conferirCodigo = (req: Req) => {
-    const esperado = process.env.CODIGO_SECAO;
+    // Espaços ou quebra de linha nas pontas (comuns ao colar a senha no painel) não contam.
+    const esperado = (process.env.CODIGO_SECAO || '').trim();
     if (!esperado) throw new ErroPeca(503, 'O código de acesso da Seção ainda não foi configurado no servidor (variável CODIGO_SECAO).');
-    const recebido = primeiro(req.headers['x-codigo-secao']);
+    const recebido = primeiro(req.headers['x-codigo-secao']).trim();
     const a = Buffer.from(recebido);
     const b = Buffer.from(esperado);
     if (a.length !== b.length || !timingSafeEqual(a, b)) throw new ErroPeca(401, 'Código de acesso incorreto.');
