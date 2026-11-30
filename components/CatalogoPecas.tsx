@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { equipeSecao } from '../services/equipe';
+import { aplicarControleAosDados, montarPacote } from '../services/controlePeca';
 import {
-    baixarCsv, consultarPecas, ErroApi, formatarDataHora, lerCodigoSalvo, PecaCatalogo,
+    baixarCsv, baixarJson, obterPeca, consultarPecas, ErroApi, formatarDataHora, lerCodigoSalvo, PecaCatalogo,
     relatorioPecas, RelatorioPecas, rotuloTipo, salvarCodigo, TIPOS_PECA
 } from '../services/catalogo';
 import { inputClasses } from './formCommon';
@@ -12,7 +13,7 @@ const hojeBelem = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().sli
 const primeiroDiaDoMes = () => hojeBelem().slice(0, 8) + '01';
 
 // Catálogo das peças confeccionadas pela Seção: consulta (por número, PAE ou objeto) e relatório por tipo e por pessoa.
-export const CatalogoPecas: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+export const CatalogoPecas: React.FC<{ onClose: () => void; onAbrir: (pacote: any) => void }> = ({ onClose, onAbrir }) => {
     const [aba, setAba] = useState<'consulta' | 'relatorio'>('consulta');
     const [codigo, setCodigo] = useState(lerCodigoSalvo());
     const [codigoDigitado, setCodigoDigitado] = useState('');
@@ -28,6 +29,7 @@ export const CatalogoPecas: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     const [pecas, setPecas] = useState<PecaCatalogo[]>([]);
     const [total, setTotal] = useState(0);
     const [carregando, setCarregando] = useState(false);
+    const [baixandoId, setBaixandoId] = useState<number | null>(null);
 
     // Relatório
     const [rDe, setRDe] = useState(primeiroDiaDoMes());
@@ -73,6 +75,28 @@ export const CatalogoPecas: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         setCodigo(codigoDigitado.trim());
         setPrecisaCodigo(false);
         setErro('');
+    };
+
+    // Busca a cópia do documento no banco e monta o pacote (com o número de controle aplicado).
+    const pacoteDaPeca = async (p: PecaCatalogo) => {
+        setBaixandoId(p.id);
+        setErro('');
+        try {
+            const completa = await obterPeca(p.id, codigo);
+            if (!completa.dados?.data) throw new Error('Esta peça não tem cópia do documento no catálogo (foi registrada antes desse recurso). Abra o documento e use "Atualizar registro".');
+            const controle = { id: completa.id, codigo: completa.codigo, numero: completa.numero, ano: completa.ano, autorNome: completa.autor_nome, autorGuerra: completa.autor_guerra || '' };
+            return { ...montarPacote(completa.tipo, aplicarControleAosDados(completa.tipo, completa.dados.data, controle)) };
+        } catch (e) { tratarErro(e); return null; } finally { setBaixandoId(null); }
+    };
+
+    const baixarPeca = async (p: PecaCatalogo) => {
+        const pacote = await pacoteDaPeca(p);
+        if (pacote) baixarJson(`${p.tipo}_${p.codigo.replace('/', '-')}.json`, pacote);
+    };
+
+    const abrirPeca = async (p: PecaCatalogo) => {
+        const pacote = await pacoteDaPeca(p);
+        if (pacote) onAbrir(pacote);
     };
 
     const exportarConsulta = () => baixarCsv(
@@ -150,7 +174,7 @@ export const CatalogoPecas: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                                         <thead className="bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-200">
                                             <tr>
                                                 <th className="px-3 py-2">Peça</th><th className="px-3 py-2">PAE</th><th className="px-3 py-2">Objeto</th>
-                                                <th className="px-3 py-2">Confeccionado por</th><th className="px-3 py-2">Registrada em</th>
+                                                <th className="px-3 py-2">Confeccionado por</th><th className="px-3 py-2">Registrada em</th><th className="px-3 py-2">Arquivo</th>
                                             </tr>
                                         </thead>
                                         <tbody className="dark:text-gray-200">
@@ -161,10 +185,18 @@ export const CatalogoPecas: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                                                     <td className="px-3 py-2">{p.objeto || '-'}</td>
                                                     <td className="px-3 py-2">{p.autor_guerra || p.autor_nome}</td>
                                                     <td className="px-3 py-2 whitespace-nowrap">{formatarDataHora(p.criado_em)}</td>
+                                                    <td className="px-3 py-2 whitespace-nowrap">
+                                                        {p.tem_dados ? (
+                                                            <div className="flex flex-col gap-1">
+                                                                <button onClick={() => baixarPeca(p)} disabled={baixandoId === p.id} className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs dark:bg-slate-800 dark:text-gray-200 disabled:opacity-50">Baixar .json</button>
+                                                                <button onClick={() => abrirPeca(p)} disabled={baixandoId === p.id} className="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold text-xs dark:bg-emerald-900/30 dark:text-emerald-300 disabled:opacity-50">Abrir no sistema</button>
+                                                            </div>
+                                                        ) : <span className="text-xs text-gray-400" title="Registrada antes do recurso de cópia do documento">sem cópia</span>}
+                                                    </td>
                                                 </tr>
                                             ))}
                                             {!pecas.length && !carregando && (
-                                                <tr><td colSpan={5} className="px-3 py-6 text-center text-gray-500">Nenhuma peça encontrada.</td></tr>
+                                                <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-500">Nenhuma peça encontrada.</td></tr>
                                             )}
                                         </tbody>
                                     </table>
