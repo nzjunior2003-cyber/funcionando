@@ -181,7 +181,7 @@ const ItemForm: React.FC<{
             <div className="p-4">
                 <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-3">
-                        {tipoOrcamento !== 'gerenciador_ata' && tipoOrcamento !== 'adesao_ata' && tipoOrcamento !== 'aditivo_contratual' && (
+                        {tipoOrcamento !== 'gerenciador_ata' && tipoOrcamento !== 'adesao_ata' && (
                             <input type="checkbox" checked={isSelected} onChange={() => onToggleSelect(group.id)} className="h-5 w-5 rounded border-gray-300 text-cbmpa-blue-start focus:ring-cbmpa-blue-start cursor-pointer" title="Selecionar para agrupar"/>
                         )}
                         {tipoOrcamento === 'gerenciador_ata' ? (
@@ -201,7 +201,7 @@ const ItemForm: React.FC<{
                         ) : (
                             <span className="font-bold text-gray-700 dark:text-gray-300 text-lg">Item {group.itemTR}</span>
                         )}
-                        {group.loteId && !isLoteItem && tipoOrcamento !== 'aditivo_contratual' && <span className="bg-cbmpa-blue-end text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm">Lote: {group.loteId}</span>}
+                        {group.loteId && !isLoteItem && <span className="bg-cbmpa-blue-end text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm">Lote: {group.loteId}</span>}
                     </div>
                     <button onClick={() => onRemove(group.id)} className="text-red-600 hover:text-red-800 text-sm font-bold flex items-center gap-1 bg-red-50 dark:bg-red-900/20 px-3 py-1 rounded-md">
                         🗑️ <span className="hidden sm:inline">Remover</span>
@@ -835,7 +835,7 @@ export const OrcamentoForm: React.FC<OrcamentoFormProps> = ({ data, setData }) =
 
       {/* 4. ITENS DA CONTRATAÇÃO */}
       <Section title="Itens da Contratação e Inserção de Preços">
-          {data.tipoOrcamento !== 'gerenciador_ata' && data.tipoOrcamento !== 'adesao_ata' && data.tipoOrcamento !== 'aditivo_contratual' && selectedItemIds.size > 0 && (
+          {data.tipoOrcamento !== 'gerenciador_ata' && data.tipoOrcamento !== 'adesao_ata' && selectedItemIds.size > 0 && (
               <div className="flex flex-wrap items-center gap-4 mb-6 p-4 bg-gray-100 dark:bg-gray-800 rounded-lg border border-gray-300 dark:border-gray-600 shadow-sm animate-fade-in-down">
                   <span className="font-bold text-cbmpa-blue-start">{selectedItemIds.size} item(s) selecionado(s)</span>
                   <div className="flex items-center gap-2 flex-grow">
@@ -847,19 +847,7 @@ export const OrcamentoForm: React.FC<OrcamentoFormProps> = ({ data, setData }) =
           )}
 
           <div className="space-y-6">
-              {data.tipoOrcamento === 'aditivo_contratual' ? (
-                  sortedItems.map(g => {
-                      const valorRef = (Number(g.quantidadeTotal) || 0) * (Number(g.estimativaUnitaria) || 0);
-                      return (
-                          <ItemForm fornecedorPadrao={{ nome: data.fornecedorAta || '', cnpj: data.cnpjFornecedorAta || '' }} 
-                              key={g.id} group={g} onRemove={removeGroup} onGroupChange={handleGroupChange} inputClasses={inputClasses} isSelected={selectedItemIds.has(g.id)} onToggleSelect={toggleSelect}
-                              tipoOrcamento={data.tipoOrcamento || ''} subTipoAditivo={data.subTipoAditivo || ''} precos={(data.precosEncontrados || {})[g.id] || []} precosIncluidos={data.precosIncluidos || {}} fontesDisponiveis={selectedFontes}
-                              onAddPrice={addPrice} onPriceChange={handlePriceChange} onRemovePrice={removePrice} onPriceInclusionToggle={handleInclusionChange}
-                              valorReferencia={valorRef}
-                          />
-                      )
-                  })
-              ) : (
+              {(
                   <>
                       {Array.from(lotesMap.entries()).map(([loteId, itemsLote]) => {
                           const valorTotalLote = itemsLote.reduce((acc, it) => acc + ((Number(it.quantidadeTotal) || 0) * (Number(it.estimativaUnitaria) || 0)), 0);
@@ -883,13 +871,15 @@ export const OrcamentoForm: React.FC<OrcamentoFormProps> = ({ data, setData }) =
                               <div key={`lote-${loteId}`} className="border-2 border-cbmpa-blue-start rounded-lg mb-6 bg-white dark:bg-gray-800 shadow-md overflow-hidden">
                                   <div className="bg-cbmpa-blue-start text-white p-4 flex justify-between items-center">
                                       <h3 className="font-bold text-lg">📦 LOTE {loteId}</h3>
+                                      {data.tipoOrcamento !== 'aditivo_contratual' && (
                                       <div className="text-right">
                                           <span className="text-sm opacity-80 block">Valor Total do Lote</span>
                                           <span className="font-bold text-xl">{formatCurrencyInput(valorTotalLote)}</span>
                                       </div>
+                                      )}
                                   </div>
                                   
-                                  {data.tipoOrcamento !== 'gerenciador_ata' && data.tipoOrcamento !== 'adesao_ata' && (
+                                  {data.tipoOrcamento !== 'gerenciador_ata' && data.tipoOrcamento !== 'adesao_ata' && data.tipoOrcamento !== 'aditivo_contratual' && (
                                       <div className={`p-4 border-b ${isAboveTeto ? 'bg-red-50 border-red-200 text-red-700' : 'bg-yellow-50 dark:bg-yellow-900/20 dark:border-yellow-700/50'}`}>
                                           <label className="flex items-center gap-2 cursor-pointer">
                                               <input 
@@ -1063,7 +1053,7 @@ export const OrcamentoForm: React.FC<OrcamentoFormProps> = ({ data, setData }) =
                           </tr>
                       </thead>
                       <tbody>
-                          {sortedItems.map(item => {
+                          {sortedItems.map((item, idxItem) => {
                               const qtdOriginal = Number(item.quantidadeTotal) || 0; 
                               const vUnitContrato = Number(item.valorUnitarioContrato) || 0; 
                               const pctReajuste = (data.haveraReajuste === 'sim' ? (Number(data.porcentagemReajuste) || 0) : 0);
@@ -1089,8 +1079,14 @@ export const OrcamentoForm: React.FC<OrcamentoFormProps> = ({ data, setData }) =
                                 ? `${vUnitReajustado.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 4})}%`
                                 : vUnitReajustado.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
 
+                              const abreLote = !!item.loteId && sortedItems[idxItem - 1]?.loteId !== item.loteId;
+                              const fechaLote = !!item.loteId && sortedItems[idxItem + 1]?.loteId !== item.loteId;
                               return (
-                                  <tr key={item.id} className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
+                                  <React.Fragment key={item.id}>
+                                  {abreLote && (
+                                      <tr className="bg-blue-100 dark:bg-blue-900/30"><td colSpan={9} className="px-2 py-1 font-bold text-cbmpa-blue-start dark:text-blue-200">📦 LOTE {item.loteId}</td></tr>
+                                  )}
+                                  <tr className="border-b dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800">
                                       <td className="px-2 py-2 font-bold">{item.itemTR}</td>
                                       <td className="px-2 py-2 truncate max-w-[150px]" title={item.descricao}>{item.descricao}</td>
                                       <td className="px-2 py-2 text-center">{qtdOriginal}</td>
@@ -1109,6 +1105,24 @@ export const OrcamentoForm: React.FC<OrcamentoFormProps> = ({ data, setData }) =
                                           {isTaxaItem ? '-' : aditivoNoPeriodo.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'})}
                                       </td>
                                   </tr>
+                                  {fechaLote && (() => {
+                                      const doLote = sortedItems.filter(x => x.loteId === item.loteId);
+                                      const tempo = data.aditivoTempo === 'sim' ? (Number(data.aditivoTempoQuantidade) || 1) : 1;
+                                      const temTaxa = doLote.some(x => x.tipoValor === 'percentual' || x.descricao.toLowerCase().includes('taxa'));
+                                      const mensalLote = doLote.reduce((acc, x) => {
+                                          const vr = Math.round(((Number(x.valorUnitarioContrato) || 0) * (1 + (data.haveraReajuste === 'sim' ? (Number(data.porcentagemReajuste) || 0) : 0) / 100)) * 100) / 100;
+                                          return acc + Math.round(((Number((x as any).aditivoQuantidade) || 0) * vr) * 100) / 100;
+                                      }, 0);
+                                      const periodoLote = Math.round(mensalLote * tempo * 100) / 100;
+                                      return (
+                                          <tr className="bg-blue-50 dark:bg-blue-900/20 font-bold">
+                                              <td colSpan={7} className="px-2 py-1 text-right">Total do Lote {item.loteId}</td>
+                                              <td className="px-2 py-1 text-right">{mensalLote.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'})}</td>
+                                              <td className="px-2 py-1 text-right">{temTaxa ? '-' : periodoLote.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'})}</td>
+                                          </tr>
+                                      );
+                                  })()}
+                                  </React.Fragment>
                               );
                           })}
                       </tbody>

@@ -29,6 +29,29 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
     
     const isTaxaItem = (g: any) => g.tipoValor === 'percentual' || String(g.descricao || '').toLowerCase().includes('taxa');
 
+    // Itens em lotes saem primeiro (por lote), depois os avulsos — mesma ordem da tela.
+    const itensOrdenados: OrcamentoItemGroup[] = [...(data.itemGroups || [])].sort((a, b) => {
+        if (a.loteId && !b.loteId) return -1;
+        if (!a.loteId && b.loteId) return 1;
+        if (a.loteId && b.loteId) { const c = a.loteId.localeCompare(b.loteId, undefined, { numeric: true }); if (c !== 0) return c; }
+        return (parseInt(a.itemTR) || 0) - (parseInt(b.itemTR) || 0);
+    });
+    const temLotes = itensOrdenados.some(g => !!g.loteId);
+    const linhaLote = (loteId: string, colSpan: number) => [{ content: loteId ? `LOTE ${loteId}` : 'ITENS SEM LOTE', colSpan, styles: { halign: 'left', fontStyle: 'bold', fillColor: LBLUE, textColor: 0 } }];
+    // Monta as linhas de uma tabela inserindo o título do lote (e, se informado, o total do lote ao final dele).
+    const comLotes = (montar: (g: OrcamentoItemGroup) => any[], colSpan: number, totalLote?: (itens: OrcamentoItemGroup[], loteId: string) => any[] | null): any[] => {
+        const linhas: any[] = [];
+        itensOrdenados.forEach((g, i) => {
+            if (temLotes && itensOrdenados[i - 1]?.loteId !== g.loteId && (g.loteId || itensOrdenados[i - 1]?.loteId)) linhas.push(linhaLote(g.loteId || '', colSpan));
+            linhas.push(montar(g));
+            if (g.loteId && itensOrdenados[i + 1]?.loteId !== g.loteId && totalLote) {
+                const t = totalLote(itensOrdenados.filter(x => x.loteId === g.loteId), g.loteId);
+                if (t) linhas.push(t);
+            }
+        });
+        return linhas;
+    };
+
     const addPage = (h: number) => { if (y + h > PAGE_HEIGHT - SAFE_BOTTOM_MARGIN) { doc.addPage(); y = MARGIN_TOP; } };
 
     const drawHeader = (title: string, sub: string) => {
@@ -55,7 +78,7 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
     y = drawInstitutionalHeader(doc, data.setor || '', 'ORÇAMENTO ESTIMADO', `PAE n° ${data.pae || 'NNNN'}`);
 
     drawHeader('1 - DESCRIÇÃO DA CONTRATAÇÃO', '(art. 2º, I, do Decreto Estadual nº 2.734/2022)');
-    const s1Body: any[] = (data.itemGroups || []).map((g) => {
+    const s1Body: any[] = comLotes((g) => {
         let desc = g.descricao || '';
         if (isAta && (g as any).numeroAtaAditivo) desc += `\n(Ata Origem: ${(g as any).numeroAtaAditivo})`;
 
@@ -63,7 +86,7 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
             { content: g.itemTR, styles: { fillColor: GRAY, halign: 'center', valign: 'middle' } },
             { content: desc, styles: { halign: 'justify' } }, g.codigoSimas || '-', g.unidade || '-', g.quantidadeTotal
         ];
-    });
+    }, 5);
     autoTable(doc, {
         startY: y, theme: 'grid', head: [['Item', 'Descrição', 'Código\nSIMAS', 'Und', 'Qtd']], body: s1Body,
         headStyles: { fillColor: YELLOW, textColor: 0, fontStyle: 'bold', halign: 'center' },
@@ -111,7 +134,7 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
     
     // RESTAURAÇÃO DAS COLUNAS DINÂMICAS E NOMES DAS FONTES
     const checkedSources = data.fontesPesquisa || [];
-    const processedItems = (data.itemGroups || []).map(g => {
+    const processedItems = itensOrdenados.map(g => {
         let pArray = (data.precosEncontrados?.[g.id] || []).filter(x => data.precosIncluidos?.[x.id] !== false);
         
         const sourcesPresent = new Set(pArray.map(p => p.source));
@@ -126,7 +149,8 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
     const maxPrecos = Math.max(...processedItems.map(x => x.pArray.length), 1);
 
     const s6b: any[] = [];
-    processedItems.forEach(({ g, pArray }) => {
+    processedItems.forEach(({ g, pArray }, iP) => {
+        if (temLotes && processedItems[iP - 1]?.g.loteId !== g.loteId && (g.loteId || processedItems[iP - 1]?.g.loteId)) s6b.push(linhaLote(g.loteId || '', 1 + maxPrecos));
         const row: any[] = [{ content: g.itemTR, styles: { halign: 'center', valign: 'middle' } }];
 
         if (pArray.length === 0) {
@@ -181,7 +205,7 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
         else colValorReferencia = `Valor Unitário Contrato\n(s/ reajuste)`;
     }
 
-    const qcb = (data.itemGroups || []).map(g => {
+    const qcb = comLotes((g) => {
         const pctReajuste = data.haveraReajuste === 'sim' ? (Number(data.porcentagemReajuste) || 0) : 0;
         const vUnitContrato = Number(g.valorUnitarioContrato) || 0;
         const vUnitReajustado = Math.round((vUnitContrato * (1 + pctReajuste / 100)) * 100) / 100;
@@ -199,7 +223,7 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
             { content: renderBaseVal(vUnitReajustado), styles: { halign: 'center' } },
             { content: renderBaseVal(vUnitReajustado), styles: { halign: 'center', fontStyle: 'bold' } }
         ];
-    });
+    }, 5);
 
     autoTable(doc, {
         startY: y, head: [['Item', 'Descrição', 'Valor de Mercado', colValorReferencia, 'Preço Adotado']], body: qcb, theme: 'grid',
@@ -228,9 +252,14 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
     const aditB: any[] = [];
     const colAditivoValorUnit = isAta ? 'Valor Unit. Ata' : (data.haveraReajuste === 'sim' && data.porcentagemReajuste ? 'Valor Unit. (c/ reajuste)' : 'Valor Unit. (s/ reajuste)');
 
-    (data.itemGroups || []).forEach(g => {
+    let loteMensalCent = 0, lotePeriodoCent = 0, loteTemTaxa = false;
+    itensOrdenados.forEach((g, iG) => {
         const gAny = g as any;
         const itemTaxa = isTaxaItem(g);
+        if (temLotes && itensOrdenados[iG - 1]?.loteId !== g.loteId && (g.loteId || itensOrdenados[iG - 1]?.loteId)) {
+            aditB.push(linhaLote(g.loteId || '', isAditivoTempo ? 7 : 6));
+            loteMensalCent = 0; lotePeriodoCent = 0; loteTemTaxa = false;
+        }
         const pctReajuste = data.haveraReajuste === 'sim' ? (Number(data.porcentagemReajuste) || 0) : 0;
         const vUnitContrato = Number(g.valorUnitarioContrato) || 0;
         
@@ -247,6 +276,9 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
 
         somaMensalCentavos += Math.round(vAditivoMensal * 100);
         somaPeriodoCentavos += Math.round(vAditivoPeriodo * 100);
+        loteMensalCent += Math.round(vAditivoMensal * 100);
+        lotePeriodoCent += Math.round(vAditivoPeriodo * 100);
+        if (itemTaxa) loteTemTaxa = true;
 
         let descInfo = g.descricao || '';
         if (isAta && gAny.numeroAtaAditivo) descInfo += `\n(Ata: ${gAny.numeroAtaAditivo})`;
@@ -270,6 +302,24 @@ export const generateOrcamentoAditivoPdf = (doc: jsPDF, data: OrcamentoData) => 
         }
 
         aditB.push(row);
+
+        // Total do lote (logo após o último item dele)
+        if (g.loteId && itensOrdenados[iG + 1]?.loteId !== g.loteId) {
+            const fmtLote = (cent: number) => loteTemTaxa ? '-' : formatValue(cent / 100, 'moeda');
+            const est = { halign: 'right', fontStyle: 'bold', fillColor: LBLUE, textColor: 0 };
+            if (isAditivoTempo) {
+                aditB.push([
+                    { content: `TOTAL DO LOTE ${g.loteId}`, colSpan: 5, styles: est },
+                    { content: fmtLote(loteMensalCent), styles: est },
+                    { content: fmtLote(lotePeriodoCent), styles: est }
+                ]);
+            } else {
+                aditB.push([
+                    { content: `TOTAL DO LOTE ${g.loteId}`, colSpan: 5, styles: est },
+                    { content: fmtLote(loteMensalCent), styles: est }
+                ]);
+            }
+        }
     });
 
     const somaMensalReais = somaMensalCentavos / 100;
