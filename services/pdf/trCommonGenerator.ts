@@ -769,8 +769,14 @@ export const textoReajuste = (d: TrCommonData): string => {
 
 export const textoGarantiaContrato = (c: TrPdfCtx): string => {
     const d = c.data;
-    const naoHaJust = d.garantiaContratoNaoHaJustificativa ? ` Justificativa: ${d.garantiaContratoNaoHaJustificativa}` : '';
-    return `${c.radio(d.garantiaContratoTipo === 'porcentagem')} Sim: ${d.garantiaContratoPorcentagem || '0'}% do valor inicial. Justificativa: ${d.garantiaContratoJustificativa || '-'}\n\n${c.radio(d.garantiaContratoTipo === 'nao_ha')} Não há.${naoHaJust}`;
+    const sim = d.garantiaContratoTipo === 'porcentagem';
+    const naoHa = d.garantiaContratoTipo === 'nao_ha';
+    // A justificativa de cada opção só aparece na própria linha; a opção não marcada fica em branco.
+    const linhaSim = sim
+        ? `Sim: ${d.garantiaContratoPorcentagem || '___'}% do valor inicial. Justificativa: ${d.garantiaContratoJustificativa || '-'}`
+        : 'Sim: ___% do valor inicial.';
+    const textoNaoHa = naoHa && d.garantiaContratoNaoHaJustificativa ? ` Justificativa: ${d.garantiaContratoNaoHaJustificativa}` : '';
+    return `${c.radio(sim)} ${linhaSim}\n\n${c.radio(naoHa)} Não há.${textoNaoHa}`;
 };
 
 export const pushPrevisaoOrcamentaria = (c: TrPdfCtx, sec: number) => {

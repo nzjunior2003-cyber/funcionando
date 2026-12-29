@@ -446,6 +446,7 @@ export interface TrBensData extends Signatory {
   garantiaContratoTipo: string;
   garantiaContratoPorcentagem: string;
   garantiaContratoJustificativa: string;
+  garantiaContratoNaoHaJustificativa?: string;
   reajusteIndice: string;
   reajusteMeses: string;
   reajusteMarco?: '' | 'orcamento' | 'proposta' | 'contrato';
