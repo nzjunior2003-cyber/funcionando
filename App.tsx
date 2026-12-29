@@ -230,6 +230,7 @@ const initialTrBensState: TrBensData = {
     garantiaContratoTipo: '',
     garantiaContratoPorcentagem: '',
     garantiaContratoJustificativa: '',
+    garantiaContratoNaoHaJustificativa: '',
     reajusteIndice: '',
     reajusteMeses: '',
     reajusteMarco: '',
@@ -573,6 +574,10 @@ function App() {
     // (arquivo de versão antiga ou gerado por outra ferramenta) não derrubam mais a tela.
     const doArquivo = parsed.data;
     const listaOuPadrao = (lista: any, padrao: any[]) => Array.isArray(lista) ? lista : padrao;
+    // Arquivo antigo: com "Não há" a justificativa ficava no campo do "Sim". Passa para o campo do "Não há".
+    const migrarGarantia = (d: any) => (d.garantiaContratoTipo === 'nao_ha' && !String(d.garantiaContratoNaoHaJustificativa || '').trim() && String(d.garantiaContratoJustificativa || '').trim())
+        ? { ...d, garantiaContratoNaoHaJustificativa: d.garantiaContratoJustificativa }
+        : d;
 
     setDocType(parsed.type);
 
@@ -601,14 +606,14 @@ function App() {
         case DocumentType.TR_BENS:
             resetTrBensData({
                 ...initialTrBensState,
-                ...doArquivo,
+                ...migrarGarantia(doArquivo),
                 itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialTrBensState.itens)) as any,
             });
             break;
         case DocumentType.TR_SERVICOS:
             resetTrServicosData({
                 ...initialTrServicosState,
-                ...doArquivo,
+                ...migrarGarantia(doArquivo),
                 itens: regenerateIds(listaOuPadrao(doArquivo.itens, initialTrServicosState.itens)) as any,
             });
             break;

@@ -189,7 +189,7 @@ export const TrBensForm: React.FC<TrBensFormProps> = ({ data, setData }) => {
               <RadioGroup name="possibilidadeProrrogacao" value={data.possibilidadeProrrogacao} options={[{val: 'sim', label: 'Sim, nas hipóteses do art. 111 da Lei Federal nº 14.133/21.'}, {val: 'nao', label: 'Não.'}]} onChange={handleChange} />
           </Field>
           <PagamentoField {...shared} sec={9} n={3} />
-          <GarantiaContratoField {...shared} sec={9} n={4} />
+          <GarantiaContratoField {...shared} sec={9} n={4} naoHaJustificativa />
           <Field label="9.5 Reajuste">
               <ReajusteCampos {...shared} />
           </Field>
