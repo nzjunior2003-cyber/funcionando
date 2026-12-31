@@ -80,10 +80,13 @@ export const generateOrcamentoAdesaoAtaPdf = (doc: jsPDF, data: OrcamentoData) =
     y = drawInstitutionalHeader(doc, data.setor || '', 'ORÇAMENTO ESTIMADO', `PAE n° ${data.pae || 'NNNN'}`);
 
     drawHeader('1 - DESCRIÇÃO DA CONTRATAÇÃO', '(art. 2º, I, do Decreto Estadual nº 2.734/2022)');
+    // Mesmo período em todos os itens: aparece uma vez, na linha abaixo da tabela, e não repetido em cada item.
+    const periodosItens = data.itemGroups.map(g => String((g as any).periodoContratacao || '').trim());
+    const periodoUnicoGeral = periodosItens.length > 0 && periodosItens[0] !== '' && new Set(periodosItens.map(x => x.toLowerCase())).size === 1 ? periodosItens[0] : '';
     const s1Body: any[] = data.itemGroups.map((g) => {
         return [
             { content: g.itemTR, styles: { fillColor: GRAY, halign: 'center', valign: 'middle' } },
-            { content: (g as any).periodoContratacao ? `${g.descricao}\n(Período de contratação: ${(g as any).periodoContratacao})` : g.descricao, styles: { halign: 'justify' } }, g.codigoSimas || '-', g.unidade, g.quantidadeTotal
+            { content: (g as any).periodoContratacao && !periodoUnicoGeral ? `${g.descricao}\n(Período de contratação: ${(g as any).periodoContratacao})` : g.descricao, styles: { halign: 'justify' } }, g.codigoSimas || '-', g.unidade, g.quantidadeTotal
         ];
     });
     autoTable(doc, {
@@ -97,6 +100,12 @@ export const generateOrcamentoAdesaoAtaPdf = (doc: jsPDF, data: OrcamentoData) =
         didDrawCell: justifyDrawCell
     });
     y = (doc as any).lastAutoTable.finalY + 8;
+    if (periodoUnicoGeral) {
+        y -= 3; addPage(10);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0);
+        doc.text(`Período de contratação: ${periodoUnicoGeral}`, MARGIN_LEFT, y + 1);
+        y += 8;
+    }
 
     drawHeader('2 - FONTES CONSULTADAS PARA A PESQUISA DE PREÇO', '(art. 2º, III, e art. 4º do Decreto Estadual nº 2.734/2022)');
     const fMap = [
@@ -228,25 +237,46 @@ export const generateOrcamentoAdesaoAtaPdf = (doc: jsPDF, data: OrcamentoData) =
     });
     y = (doc as any).lastAutoTable.finalY + 12;
 
-    addPage(40);
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
-    
     const numAta = data.numeroAta || 'NNN';
     const anoAta = data.anoAta || 'AAAA';
     const orgaoAta = data.orgaoAta || 'ÓRGÃO';
     const ufAta = data.estadoAta || 'UF';
-    doc.text(`QUADRO COMPARATIVO DE PREÇOS (ADESÃO À ARP ${numAta}/${anoAta} - ${orgaoAta}/${ufAta})`, PAGE_WIDTH / 2, y, { align: 'center' }); y += 6;
 
     let metLabel = 'Média';
     if (met === 'menor') metLabel = 'Menor Preço';
     if (met === 'mediana') metLabel = 'Mediana';
 
-    // Coluna "Fornecedor / CNPJ" (do item, ou o padrão da ata) quando houver fornecedor informado.
-    const temFornecedor = data.itemGroups.some(g => { const f = fornecedorDoItem(data, g); return f.nome || f.cnpj; });
-    const oF = temFornecedor ? 1 : 0;
-    const itensAdotados = new Map<string, number>(); 
+    // Fornecedores: itens do mesmo fornecedor (nome + CNPJ) ficam na mesma tabela. Com um único fornecedor,
+    // ele aparece só no cabeçalho do quadro; com vários, cada tabela traz o seu fornecedor acima.
+    const chaveFornecedor = (g: any) => { const f = fornecedorDoItem(data, g); return `${f.nome.toLowerCase()}|${f.cnpj.replace(/\D/g, '') || f.cnpj}`; };
+    const grupos: { f: { nome: string; cnpj: string }; itens: typeof data.itemGroups }[] = [];
+    data.itemGroups.forEach(g => {
+        const k = chaveFornecedor(g);
+        let gr = (grupos as any[]).find(x => x.k === k);
+        if (!gr) { gr = { k, f: fornecedorDoItem(data, g), itens: [] }; grupos.push(gr); }
+        gr.itens.push(g);
+    });
+    const variosFornecedores = grupos.length > 1;
+    const textoForn = (f: { nome: string; cnpj: string }) => (f.nome || f.cnpj)
+        ? `Fornecedor: ${[f.nome, f.cnpj ? `CNPJ ${f.cnpj}` : ''].filter(Boolean).join(' - ')}`
+        : 'Fornecedor: não informado';
+    // Linha do fornecedor logo abaixo do título (fornecedor único) ou acima de cada tabela (vários).
+    const linhaFornecedor = (f: { nome: string; cnpj: string }) => {
+        const t = doc.splitTextToSize(textoForn(f), USABLE_WIDTH);
+        addPage(t.length * 4.5 + 24);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(0);
+        doc.text(t, variosFornecedores ? MARGIN_LEFT : PAGE_WIDTH / 2, y, { align: variosFornecedores ? 'left' : 'center' });
+        y += t.length * 4.5 + 1;
+    };
+    const temAlgumFornecedor = data.itemGroups.some(g => { const f = fornecedorDoItem(data, g); return f.nome || f.cnpj; });
 
-    const qcb: any[] = [];
+    addPage(40);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+    doc.text(`QUADRO COMPARATIVO DE PREÇOS (ADESÃO À ARP ${numAta}/${anoAta} - ${orgaoAta}/${ufAta})`, PAGE_WIDTH / 2, y, { align: 'center' }); y += 6;
+    if (!variosFornecedores && temAlgumFornecedor) { linhaFornecedor(grupos[0].f); y += 2; }
+
+    const itensAdotados = new Map<string, number>();
+    const linhaQuadro = new Map<string, any[]>();
     data.itemGroups.forEach(g => {
         const pValidos = (data.precosEncontrados[g.id] || []).filter(x => data.precosIncluidos[x.id] !== false);
         const pMercado = pValidos.filter(x => x.source !== 'preco_ata_srp');
@@ -264,109 +294,130 @@ export const generateOrcamentoAdesaoAtaPdf = (doc: jsPDF, data: OrcamentoData) =
 
         itensAdotados.set(g.id, adotado);
 
-        qcb.push([
+        linhaQuadro.set(g.id, [
             { content: g.itemTR, styles: { halign: 'center' } },
             { content: g.descricao, styles: { halign: 'justify' } },
-            ...(temFornecedor ? [{ content: textoFornecedor(fornecedorDoItem(data, g)), styles: { halign: 'center' } }] : []),
             { content: valMercado > 0 ? formatValue(valMercado, g.tipoValor) : '-', styles: { halign: 'center' } },
             { content: valAta > 0 ? formatValue(valAta, g.tipoValor) : '-', styles: { halign: 'center' } },
             { content: formatValue(adotado, g.tipoValor) + (adotouAta && valMercado > 0 && valAta > valMercado ? '\n(Preço da ARP)' : ''), styles: { halign: 'center', fontStyle: 'bold' } }
         ]);
     });
 
-    autoTable(doc, {
-        startY: y,
-        head: [temFornecedor
-            ? ['Item', 'Descrição', 'Fornecedor / CNPJ', `Valor de Mercado (${metLabel})`, 'Preço da Ata', 'Preço Adotado']
-            : ['Item', 'Descrição', `Valor de Mercado (${metLabel})`, 'Preço da Ata', 'Preço Adotado']],
-        body: qcb,
-        theme: 'grid',
-        headStyles: { fillColor: YELLOW, textColor: 0, halign: 'center', valign: 'middle' },
-        alternateRowStyles: { fillColor: ZEBRA_BLUE },
-        styles: { fontSize: 8, valign: 'middle', lineColor: 0, lineWidth: 0.1 },
-        columnStyles: temFornecedor
-            ? { 0: { cellWidth: 12 }, 2: { cellWidth: 36 }, 3: { minCellWidth: 28 }, 4: { minCellWidth: 26 }, 5: { minCellWidth: 26 } }
-            : { 0: { cellWidth: 12 }, 2: { minCellWidth: 35 }, 3: { minCellWidth: 32 }, 4: { minCellWidth: 32 } },
-        margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: SAFE_BOTTOM_MARGIN },
-        rowPageBreak: 'avoid',
-        willDrawCell: justifyWillDrawCell,
-        didDrawCell: justifyDrawCell
+    grupos.forEach(gr => {
+        if (variosFornecedores) linhaFornecedor(gr.f);
+        autoTable(doc, {
+            startY: y,
+            head: [['Item', 'Descrição', `Valor de Mercado (${metLabel})`, 'Preço da Ata', 'Preço Adotado']],
+            body: gr.itens.map(g => linhaQuadro.get(g.id)!),
+            theme: 'grid',
+            headStyles: { fillColor: YELLOW, textColor: 0, halign: 'center', valign: 'middle' },
+            alternateRowStyles: { fillColor: ZEBRA_BLUE },
+            styles: { fontSize: 8, valign: 'middle', lineColor: 0, lineWidth: 0.1 },
+            columnStyles: { 0: { cellWidth: 12 }, 2: { minCellWidth: 35 }, 3: { minCellWidth: 32 }, 4: { minCellWidth: 32 } },
+            margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: SAFE_BOTTOM_MARGIN },
+            rowPageBreak: 'avoid',
+            willDrawCell: justifyWillDrawCell,
+            didDrawCell: justifyDrawCell
+        });
+        y = (doc as any).lastAutoTable.finalY + (variosFornecedores ? 8 : 12);
     });
-    y = (doc as any).lastAutoTable.finalY + 12;
+    if (variosFornecedores) y += 4;
 
     addPage(40);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
     doc.text('PREÇO ESTIMADO DA ADESÃO', PAGE_WIDTH / 2, y, { align: 'center' }); y += 6;
-    
-    // CORREÇÃO: acumulador do total em centavos (inteiro) para evitar
-    // erros de ponto flutuante na soma de múltiplas parcelas.
+    if (!variosFornecedores && temAlgumFornecedor) { linhaFornecedor(grupos[0].f); y += 2; }
+
+    // Total acumulado em centavos (inteiro) para evitar erros de ponto flutuante.
     let totalCentavos = 0;
-    let totalMensalCentavos = 0;
-    const fb: any[] = [];
     // Período de contratação por item (ex.: "12 meses" -> 12; vazio -> 1).
     const getPeriodMultiplier = (g: any): number => {
         const m = String(g.periodoContratacao || '').match(/\d+/);
         return m ? parseInt(m[0], 10) : 1;
     };
-    const temPeriodoValido = data.itemGroups.some(g => String((g as any).periodoContratacao || '').trim() !== '');
-    const stringPeriodoGlobal = String(((data.itemGroups.find(g => (g as any).periodoContratacao) as any)?.periodoContratacao) || '');
+    const periodoDe = (g: any) => String(g.periodoContratacao || '').trim();
+    const temPeriodoValido = data.itemGroups.some(g => periodoDe(g) !== '');
+    const stringPeriodoGlobal = periodoDe(data.itemGroups.find(g => periodoDe(g)) || {});
     // Itens com períodos diferentes (ou parte deles sem período): o total final não cita um único prazo.
-    const periodosDistintos = new Set(data.itemGroups.map(g => String((g as any).periodoContratacao || '').trim().toLowerCase())).size > 1;
-    data.itemGroups.forEach(g => {
-        const adotadoFinal = itensAdotados.get(g.id) || 0;
-        
-        // CORREÇÃO PRINCIPAL: arredondar valor unitário para 2 casas
-        // decimais ANTES de qualquer multiplicação.
-        const adotadoArredondado = Math.round(adotadoFinal * 100) / 100;
-        const qtdTotal = Number(g.quantidadeTotal) || 0;
-        const t = Math.round(adotadoArredondado * qtdTotal * 100) / 100;
-        
-        // Total no período = valor do item x período (1 quando o item não tem período).
-        const tPeriodo = Math.round(t * getPeriodMultiplier(g) * 100) / 100;
+    const periodosDistintos = new Set(data.itemGroups.map(g => periodoDe(g).toLowerCase())).size > 1;
 
-        // Acumula em centavos para evitar drift de ponto flutuante
-        totalMensalCentavos += Math.round(t * 100);
-        totalCentavos += Math.round((temPeriodoValido ? tPeriodo : t) * 100);
-        
-        fb.push([
-            { content: g.itemTR, styles: { fillColor: GRAY, halign: 'center' } },
-            { content: g.descricao, styles: { halign: 'justify' } },
-            ...(temFornecedor ? [textoFornecedor(fornecedorDoItem(data, g))] : []),
-            formatValue(adotadoArredondado, g.tipoValor),
-            qtdTotal,
-            formatValue(t, g.tipoValor),
-            ...(temPeriodoValido ? [String((g as any).periodoContratacao || '').trim() || '-', formatValue(tPeriodo, g.tipoValor)] : [])
-        ]);
+    grupos.forEach(gr => {
+        const fb: any[] = [];
+        let subMensalCent = 0, subPeriodoCent = 0;
+        const grTemPeriodo = gr.itens.some(g => periodoDe(g) !== '');
+        // Mesmo período para todos os itens da tabela: não ganha coluna, vai só na linha do total.
+        const grPeriodoUnico = grTemPeriodo && new Set(gr.itens.map(g => periodoDe(g).toLowerCase())).size === 1;
+        const colunaPeriodo = grTemPeriodo && !grPeriodoUnico;
+        const grPeriodoTexto = periodoDe(gr.itens.find(g => periodoDe(g)) || {});
+
+        gr.itens.forEach(g => {
+            const adotadoArredondado = Math.round((itensAdotados.get(g.id) || 0) * 100) / 100;
+            const qtdTotal = Number(g.quantidadeTotal) || 0;
+            const t = Math.round(adotadoArredondado * qtdTotal * 100) / 100;
+            // Total no período = valor do item x período (1 quando o item não tem período).
+            const tPeriodo = Math.round(t * getPeriodMultiplier(g) * 100) / 100;
+            subMensalCent += Math.round(t * 100);
+            subPeriodoCent += Math.round(tPeriodo * 100);
+
+            fb.push([
+                { content: g.itemTR, styles: { fillColor: GRAY, halign: 'center' } },
+                { content: g.descricao, styles: { halign: 'justify' } },
+                formatValue(adotadoArredondado, g.tipoValor),
+                qtdTotal,
+                formatValue(t, g.tipoValor),
+                ...(colunaPeriodo ? [periodoDe(g) || '-'] : []),
+                ...(grTemPeriodo ? [formatValue(tPeriodo, g.tipoValor)] : [])
+            ]);
+        });
+        totalCentavos += subPeriodoCent;
+
+        const nColsAntesTotal = grTemPeriodo ? (colunaPeriodo ? 6 : 5) : 4; // colunas até o valor anterior à última
+        if (grTemPeriodo) {
+            fb.push([
+                { content: 'TOTAL MENSAL', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold', fillColor: ZEBRA_BLUE } },
+                { content: formatValue(subMensalCent / 100, 'moeda'), styles: { fontStyle: 'bold', fillColor: ZEBRA_BLUE } },
+                { content: '', colSpan: colunaPeriodo ? 2 : 1, styles: { fillColor: ZEBRA_BLUE } }
+            ]);
+            fb.push([
+                { content: colunaPeriodo ? 'TOTAL GLOBAL' : `TOTAL PARA O PERÍODO (${grPeriodoTexto})`, colSpan: nColsAntesTotal, styles: { halign: 'right', fontStyle: 'bold', fillColor: YELLOW } },
+                { content: formatValue(subPeriodoCent / 100, 'moeda'), styles: { fontStyle: 'bold', fillColor: YELLOW } }
+            ]);
+        } else {
+            fb.push([{ content: 'TOTAL', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold', fillColor: YELLOW } }, { content: formatValue(subMensalCent / 100, 'moeda'), styles: { fontStyle: 'bold', fillColor: YELLOW } }]);
+        }
+
+        if (variosFornecedores) linhaFornecedor(gr.f);
+        autoTable(doc, {
+            startY: y,
+            head: [['Item', 'Descrição', ...(grTemPeriodo ? ['Valor Unit.', 'Qtd', 'Valor Mensal', ...(colunaPeriodo ? ['Período'] : []), 'Total no Período'] : ['Valor Unit.', 'Qtd', 'Total'])]],
+            body: fb,
+            theme: 'grid',
+            headStyles: { fillColor: YELLOW, textColor: 0, halign: 'center' }, styles: { fontSize: 8, halign: 'center', valign: 'middle', lineColor: 0, lineWidth: 0.1 },
+            alternateRowStyles: { fillColor: ZEBRA_BLUE },
+            columnStyles: grTemPeriodo
+                ? { 0: { cellWidth: 12 }, 2: { minCellWidth: 24 }, 4: { minCellWidth: 26 }, ...(colunaPeriodo ? { 5: { cellWidth: 20 }, 6: { minCellWidth: 28 } } : { 5: { minCellWidth: 28 } }) }
+                : { 0: { cellWidth: 15 } },
+            margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: SAFE_BOTTOM_MARGIN },
+            rowPageBreak: 'avoid',
+            willDrawCell: justifyWillDrawCell,
+            didDrawCell: justifyDrawCell
+        });
+        y = (doc as any).lastAutoTable.finalY + (variosFornecedores ? 8 : 0);
     });
 
-    // Converte centavos de volta para reais com precisão exata
-    const total = totalCentavos / 100;
-
-    if (temPeriodoValido) {
-        fb.push([
-            { content: 'TOTAL MENSAL', colSpan: 4 + oF, styles: { halign: 'right', fontStyle: 'bold', fillColor: ZEBRA_BLUE } },
-            { content: formatValue(totalMensalCentavos / 100, 'moeda'), styles: { fontStyle: 'bold', fillColor: ZEBRA_BLUE } },
-            { content: '', colSpan: 2, styles: { fillColor: ZEBRA_BLUE } }
-        ]);
-        fb.push([
-            { content: periodosDistintos ? 'TOTAL GLOBAL' : `TOTAL PARA O PERÍODO (${stringPeriodoGlobal})`, colSpan: 6 + oF, styles: { halign: 'right', fontStyle: 'bold', fillColor: YELLOW } },
-            { content: formatValue(total, 'moeda'), styles: { fontStyle: 'bold', fillColor: YELLOW } }
-        ]);
-    } else {
-        fb.push([{ content: 'TOTAL', colSpan: 4 + oF, styles: { halign: 'right', fontStyle: 'bold', fillColor: YELLOW } }, { content: formatValue(total, 'moeda'), styles: { fontStyle: 'bold', fillColor: YELLOW } }])
-    };
-
-    autoTable(doc, {
-        startY: y, head: [[...(['Item', 'Descrição'] as string[]), ...(temFornecedor ? ['Fornecedor / CNPJ'] : []), ...(temPeriodoValido ? ['Valor Unit.', 'Qtd', 'Valor Mensal', 'Período', 'Total no Período'] : ['Valor Unit.', 'Qtd', 'Total'])]], body: fb, theme: 'grid',
-        headStyles: { fillColor: YELLOW, textColor: 0, halign: 'center' }, styles: { fontSize: 8, halign: 'center', valign: 'middle', lineColor: 0, lineWidth: 0.1 },
-        alternateRowStyles: { fillColor: ZEBRA_BLUE },
-        columnStyles: (temPeriodoValido
-            ? { 0: { cellWidth: 12 }, [2 + oF]: { minCellWidth: 24 }, [4 + oF]: { minCellWidth: 26 }, [5 + oF]: { cellWidth: 20 }, [6 + oF]: { minCellWidth: 28 }, ...(temFornecedor ? { 2: { cellWidth: 34 } } : {}) }
-            : { 0: { cellWidth: 15 }, ...(temFornecedor ? { 2: { cellWidth: 36 } } : {}) }), margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: SAFE_BOTTOM_MARGIN },
-        rowPageBreak: 'avoid',
-        willDrawCell: justifyWillDrawCell,
-        didDrawCell: justifyDrawCell
-    });
+    // Vários fornecedores: total geral da adesão ao final.
+    if (variosFornecedores) {
+        const totalGeral = totalCentavos / 100;
+        autoTable(doc, {
+            startY: y,
+            body: [[
+                { content: temPeriodoValido && !periodosDistintos ? `TOTAL GERAL DA ADESÃO (${stringPeriodoGlobal})` : 'TOTAL GERAL DA ADESÃO', styles: { halign: 'right', fontStyle: 'bold', fillColor: BLUE, textColor: 255 } },
+                { content: formatValue(totalGeral, 'moeda'), styles: { halign: 'center', fontStyle: 'bold', fillColor: BLUE, textColor: 255, cellWidth: 40 } }
+            ]],
+            theme: 'grid', styles: { fontSize: 8, valign: 'middle', lineColor: 0, lineWidth: 0.1 },
+            margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: SAFE_BOTTOM_MARGIN }, rowPageBreak: 'avoid'
+        });
+    }
     y = (doc as any).lastAutoTable.finalY + 10;
 
     // Mantém o espaçamento "ideal" de sempre quando cabe; se não couber na
