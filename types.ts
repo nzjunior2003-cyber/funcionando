@@ -157,6 +157,7 @@ export interface OrcamentoItemGroup {
   aditivoValorTotal?: number; // Valor total do aditivo
   tipoValor?: 'moeda' | 'percentual'; // Tipo do valor da pesquisa de preços
   aplicarCotaMeEpp?: boolean; // <-- ADICIONE ESTA LINHA
+  adotarPrecoAta?: boolean; // Adesão à ata: adota o preço da ARP neste item mesmo que seja maior que o de mercado.
   numeroAtaAditivo?: string; // NOVO: Número da ata de origem (por item)
   fornecedorItem?: string; // Gerenciador/Partícipe e Adesão: fornecedor deste item (se vazio, vale o fornecedor padrão da ata)
   cnpjFornecedorItem?: string;
