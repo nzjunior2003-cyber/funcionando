@@ -256,7 +256,9 @@ export const generateOrcamentoAdesaoAtaPdf = (doc: jsPDF, data: OrcamentoData) =
         const valAta = pAta ? parseValueLocal(pAta.value, g.tipoValor || 'moeda') || 0 : 0;
         
         let adotado = 0;
-        if (valMercado > 0 && valAta > 0) adotado = Math.min(valMercado, valAta);
+        const adotouAta = !!g.adotarPrecoAta && valAta > 0;
+        if (adotouAta) adotado = valAta; // escolha do usuário: preço da ARP, mesmo que maior que o de mercado
+        else if (valMercado > 0 && valAta > 0) adotado = Math.min(valMercado, valAta);
         else if (valAta > 0) adotado = valAta;
         else adotado = valMercado;
 
@@ -268,7 +270,7 @@ export const generateOrcamentoAdesaoAtaPdf = (doc: jsPDF, data: OrcamentoData) =
             ...(temFornecedor ? [{ content: textoFornecedor(fornecedorDoItem(data, g)), styles: { halign: 'center' } }] : []),
             { content: valMercado > 0 ? formatValue(valMercado, g.tipoValor) : '-', styles: { halign: 'center' } },
             { content: valAta > 0 ? formatValue(valAta, g.tipoValor) : '-', styles: { halign: 'center' } },
-            { content: formatValue(adotado, g.tipoValor), styles: { halign: 'center', fontStyle: 'bold' } }
+            { content: formatValue(adotado, g.tipoValor) + (adotouAta && valMercado > 0 && valAta > valMercado ? '\n(Preço da ARP)' : ''), styles: { halign: 'center', fontStyle: 'bold' } }
         ]);
     });
 

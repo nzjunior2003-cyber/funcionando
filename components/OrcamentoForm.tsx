@@ -360,6 +360,24 @@ const ItemForm: React.FC<{
                         ))}
                     </div>
                     
+                    {tipoOrcamento === 'adesao_ata' && precos.some(p => p.source === ATA_SRP_OPTION.val) && (
+                        <div className="mt-4 flex flex-wrap items-center gap-3 p-3 rounded-md border border-dashed border-cbmpa-blue-start bg-blue-50/60 dark:bg-blue-900/10">
+                            <button
+                                type="button"
+                                onClick={() => onGroupChange(group.id, 'adotarPrecoAta', !group.adotarPrecoAta)}
+                                aria-pressed={!!group.adotarPrecoAta}
+                                className={`px-4 py-2 rounded-md font-bold text-sm shadow-sm border transition-colors ${group.adotarPrecoAta ? 'bg-cbmpa-blue-start text-white border-cbmpa-blue-start' : 'bg-white dark:bg-gray-800 text-cbmpa-blue-start border-cbmpa-blue-start hover:bg-blue-50'}`}
+                            >
+                                {group.adotarPrecoAta ? '✔ Preço da ARP adotado' : 'Adotar preço da ARP'}
+                            </button>
+                            <span className="text-xs text-gray-600 dark:text-gray-300">
+                                {group.adotarPrecoAta
+                                    ? 'O preço da ARP será o Preço Adotado deste item, mesmo que seja maior que o de mercado.'
+                                    : 'Sem esta opção, o sistema adota o menor entre o preço de mercado e o da ARP.'}
+                            </span>
+                        </div>
+                    )}
+
                     <div className="mt-4 flex flex-wrap justify-end items-center gap-4 pt-3 border-t border-gray-200 dark:border-gray-700">
                         <span className="text-xs font-medium text-gray-400 dark:text-gray-500 italic mr-auto">
                             Valor real da matemática: {group.tipoValor === 'percentual' ? `${(group.estimativaUnitaria || 0).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}%` : (group.estimativaUnitaria || 0).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}
